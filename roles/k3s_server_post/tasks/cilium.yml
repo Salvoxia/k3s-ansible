@@ -154,47 +154,49 @@
         cilium_routing_mode: >-
           {{ 'tunnel' if cilium_mode == 'routed' else cilium_mode }}
 
-    - name: Install Cilium
-      ansible.builtin.command: >-
-        {% if cilium_installed.rc != 0 %}
-        cilium install
-        {% else %}
-        cilium upgrade
-        {% endif %}
-        --version "{{ cilium_tag }}"
-        --helm-set operator.replicas="1"
-        {{ '--helm-set devices=' + cilium_iface if cilium_iface != 'auto' else '' }}
-        --helm-set ipam.operator.clusterPoolIPv4PodCIDRList={{ cluster_cidr }}
-        {% if cilium_routing_mode == "native" or (cilium_bgp and cilium_exportPodCIDR != 'false') %}
-        --helm-set ipv4NativeRoutingCIDR={{ cluster_cidr }}
-        {% endif %}
-        --helm-set k8sServiceHost="127.0.0.1"
-        --helm-set k8sServicePort="6444"
-        --helm-set routingMode={{ cilium_routing_mode }}
-        --helm-set autoDirectNodeRoutes={{ "true" if cilium_routing_mode == "native" else "false" }}
-        --helm-set kubeProxyReplacement={{ kube_proxy_replacement }}
-        --helm-set bpf.masquerade={{ enable_bpf_masquerade }}
-        --helm-set bgpControlPlane.enabled={{ cilium_bgp | default("false") }}
-        --helm-set hubble.enabled={{ "true" if cilium_hubble else "false" }}
-        --helm-set hubble.relay.enabled={{ "true" if cilium_hubble else "false" }}
-        --helm-set hubble.ui.enabled={{ "true" if cilium_hubble else "false" }}
-        --helm-set envoy.enabled={{ "true" if cilium_envoy else "false" }}
-        {% if kube_proxy_replacement is not false %}
-        --helm-set loadBalancer.algorithm={{ bpf_lb_algorithm }}
-        --helm-set loadBalancer.mode={{ bpf_lb_mode }}
-        {% endif %}
-      environment:
-        KUBECONFIG: "{{ ansible_facts['user_dir'] }}/.kube/config"
-      register: cilium_install_result
-      changed_when: cilium_install_result.rc == 0
-      # cilium install/upgrade fetches the Helm chart from helm.cilium.io, which is
-      # fronted by GitHub Pages and can transiently fail DNS resolution through the
-      # host resolver (intermittent "lookup helm.cilium.io ... i/o timeout"). Retry
-      # so a transient name/network failure does not abort the whole converge play.
-      until: cilium_install_result.rc == 0
-      retries: "{{ download_retries }}"
-      delay: "{{ download_delay }}"
-      when: cilium_installed.rc != 0 or cilium_needs_update
+    - name: Prepare values and install cilium
+      block:
+        - name: Prepare temporary Cilium Helm values file
+          ansible.builtin.tempfile:
+            state: file
+            suffix: cilium_values.yml
+          register: cilium_values_file
+          
+        - name: Create Cilium Helm values file
+          ansible.builtin.template:
+            src: values.cilium.yml.j2
+            dest: "{{ cilium_values_file.path }}"
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Install Cilium
+          ansible.builtin.command: >-
+            {% if cilium_installed.rc != 0 %}
+            cilium install
+            {% else %}
+            cilium upgrade
+            {% endif %}
+            --version "{{ cilium_tag }}"
+            --values "{{ cilium_values_file.path }}"
+          environment:
+            KUBECONFIG: "{{ ansible_facts['user_dir'] }}/.kube/config"
+          register: cilium_install_result
+          changed_when: cilium_install_result.rc == 0
+          # cilium install/upgrade fetches the Helm chart from helm.cilium.io, which is
+          # fronted by GitHub Pages and can transiently fail DNS resolution through the
+          # host resolver (intermittent "lookup helm.cilium.io ... i/o timeout"). Retry
+          # so a transient name/network failure does not abort the whole converge play.
+          until: cilium_install_result.rc == 0
+          retries: "{{ download_retries }}"
+          delay: "{{ download_delay }}"
+          when: cilium_installed.rc != 0 or cilium_needs_update
+      always:
+        - name: Remove temporary file
+          ansible.builtin.file:
+            path: "{{ cilium_values_file.path }}"
+            state: absent
+          when: cilium_values_file.path is defined
 
     - name: Wait for Cilium resources
       ansible.builtin.command: >-
