@@ -32,4 +32,14 @@ grep -Fq -- 'crd/addons.k3s.cattle.io' "$main_tasks"
 grep -Fq -- 'crd/helmcharts.helm.cattle.io' "$main_tasks"
 grep -Fq -- 'crd/helmchartconfigs.helm.cattle.io' "$main_tasks"
 
+# The bootstrap manifests must be applied before they are removed (race with
+# the K3s deploy controller dropped kube-vip and MetalLB on slow hosts).
+wait_line="$(grep -n -- '- name: Wait for K3s to apply the manifests deployed by this role' "$main_tasks" | cut -d: -f1)"
+remove_line="$(grep -n -- '- name: Remove manifests and folders' "$main_tasks" | cut -d: -f1)"
+if [[ -z "$wait_line" || -z "$remove_line" || "$wait_line" -ge "$remove_line" ]]; then
+  printf 'bootstrap manifests are removed without waiting for K3s to apply them\n' >&2
+  exit 1
+fi
+grep -Fq -- '.spec.checksum' "$main_tasks"
+
 printf 'K3s transient bootstrap regression test passed\n'

@@ -241,6 +241,38 @@
     file_type: directory
   register: k3s_server_manifests_directories
 
+# The K3s deploy controller applies manifests one at a time after the k3s
+# service starts. Removing them before it gets there silently drops them, so
+# the control-plane VIP or MetalLB is never deployed. K3s records a checksum on
+# each Addon spec only after a successful apply.
+- name: Wait for K3s to apply the manifests deployed by this role
+  ansible.builtin.command:
+    cmd: >-
+      {{ k3s_kubectl_binary | default('k3s kubectl') }} -n kube-system get
+      addons.k3s.cattle.io {{ role_addons | join(' ') }}
+      -o=jsonpath='{range .items[*]}{.metadata.name}={.spec.checksum}{"\n"}{end}'
+  register: role_addons_status
+  until:
+    - role_addons_status.rc == 0
+    - role_addons_status.stdout_lines | select('match', '^[^=]+=$') | list | length == 0
+    - role_addons_status.stdout_lines | length == role_addons | length
+  retries: "{{ retry_count | default(20) }}"
+  delay: 5
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - role_addons | length > 0
+  vars:
+    role_addons: >-
+      {{
+        k3s_server_manifests.files
+        | map(attribute='path')
+        | map('basename')
+        | map('regex_replace', '\.ya?ml$', '')
+        | select('in', ['vip-rbac', 'vip', 'metallb-crds', 'kube-vip-cloud-controller', 'kubevip'])
+        | list
+      }}
+
 - name: Remove manifests and folders that are only needed for bootstrapping cluster so k3s doesn't auto apply on start
   ansible.builtin.file:
     path: "{{ item.path }}"
