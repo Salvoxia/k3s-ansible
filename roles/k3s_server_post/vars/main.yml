@@ -1,0 +1,20 @@
+---
+# Cilium 1.20 accepts `native` or `tunnel`. `routed` was the name used by older
+# releases and is kept only as a backward-compatible alias.
+cilium_routing_mode: "{{ 'tunnel' if cilium_mode == 'routed' else cilium_mode }}"
+
+# Cilium Helm keys that later role tasks rely on, mapped to the role variable
+# that drives them. A values file from `cilium_helm_values_file` may repeat
+# these keys only with the value the role renders; any other value, including
+# null, fails the play:
+#   - cilium_hubble: the role waits for the hubble-relay and hubble-ui
+#     deployments.
+#   - cilium_bgp: the role applies the Cilium BGP resources and skips MetalLB.
+# Every other key in values.cilium.yml.j2 may be overridden by the values file,
+# or removed by setting it to null. Add a key here when a role task starts to
+# depend on it.
+cilium_helm_variable_keys:
+  bgpControlPlane.enabled: cilium_bgp
+  hubble.enabled: cilium_hubble
+  hubble.relay.enabled: cilium_hubble
+  hubble.ui.enabled: cilium_hubble

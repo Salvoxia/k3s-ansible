@@ -25,6 +25,18 @@
       run_once: true
       when: "'k3s_cluster' in groups"
 
+    # Fail before any node is changed if cilium_helm_values_file conflicts with
+    # the role variables. Cilium is installed from the first master with its
+    # variables, so the check uses the same host.
+    - name: Verify the Cilium Helm values file against the role variables
+      ansible.builtin.include_role:
+        name: k3s_server_post
+        tasks_from: cilium_values
+      when:
+        - cilium_iface is defined
+        - group_name_master | default('master') in groups
+        - inventory_hostname == groups[group_name_master | default('master')][0]
+
 - name: Prepare Proxmox cluster
   hosts: proxmox
   gather_facts: true

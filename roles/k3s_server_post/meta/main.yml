@@ -83,6 +83,17 @@ argument_specs:
         type: bool
         default: true
 
+      cilium_helm_values_file:
+        description:
+          - Absolute path, on the Ansible controller, to an extra Helm values
+            file for the Cilium install. Empty means no extra file.
+          - The file may override any key the role sets, or remove it with a
+            null value. Keys later role tasks rely on (see
+            cilium_helm_variable_keys in vars/main.yml) may only repeat the
+            value the role renders.
+        type: str
+        default: ""
+
       cilium_hubble:
         description: Enable Cilium Hubble
         type: bool

@@ -1,21 +1,23 @@
 operator:
-    replicas: 1
-{%if cilium_iface != 'auto' %}devices: "{{ cilium_iface }}"{% endif +%} 
+  replicas: 1
+{% if cilium_iface != 'auto' %}
+devices: "{{ cilium_iface }}"
+{% endif %}
 ipam:
   operator:
     clusterPoolIPv4PodCIDRList: "{{ cluster_cidr }}"
-
-{% if cilium_routing_mode == "native" or (cilium_bgp and cilium_exportPodCIDR != 'false') %}
+{% if cilium_routing_mode == "native" or (cilium_bgp and cilium_exportPodCIDR | bool) %}
 ipv4NativeRoutingCIDR: "{{ cluster_cidr }}"
 {% endif %}
 k8sServiceHost: "127.0.0.1"
 k8sServicePort: "6444"
 routingMode: "{{ cilium_routing_mode }}"
 autoDirectNodeRoutes: {{ "true" if cilium_routing_mode == "native" else "false" }}
-kubeProxyReplacement: {{ kube_proxy_replacement }}
-bpf.masquerade: {{ enable_bpf_masquerade }}
+kubeProxyReplacement: {{ "true" if kube_proxy_replacement else "false" }}
+bpf:
+  masquerade: {{ "true" if enable_bpf_masquerade else "false" }}
 bgpControlPlane:
-  enabled: {{ cilium_bgp | default("false") }}
+  enabled: {{ "true" if cilium_bgp | default(false) else "false" }}
 hubble:
   enabled: {{ "true" if cilium_hubble else "false" }}
   relay:

@@ -3,6 +3,9 @@
   when: ansible_hostname == hostvars[groups[group_name_master | default('master')][0]]['ansible_hostname']
   run_once: true
   block:
+    - name: Validate the Cilium Helm values
+      ansible.builtin.include_tasks: cilium_values.yml
+
     - name: Create tmp directory on first master
       ansible.builtin.file:
         path: /tmp/k3s
@@ -147,29 +150,36 @@
               Target Cilium version: {{ cilium_tag }},
               Update needed: {{ cilium_needs_update }}
 
-    - name: Map the legacy routed mode to Cilium tunnel mode
-      ansible.builtin.set_fact:
-        # Cilium 1.20 accepts `native` or `tunnel`. `routed` was the name used
-        # by older releases and is kept only as a backward-compatible alias.
-        cilium_routing_mode: >-
-          {{ 'tunnel' if cilium_mode == 'routed' else cilium_mode }}
-
     - name: Prepare values and install cilium
+      when: cilium_installed.rc != 0 or cilium_needs_update
       block:
-        - name: Prepare temporary Cilium Helm values file
+        - name: Create temporary directory for Cilium Helm values
           ansible.builtin.tempfile:
-            state: file
-            suffix: cilium_values.yml
-          register: cilium_values_file
-          
-        - name: Create Cilium Helm values file
-          ansible.builtin.template:
-            src: values.cilium.yml.j2
-            dest: "{{ cilium_values_file.path }}"
+            state: directory
+            suffix: cilium-values
+          register: cilium_values_dir
+
+        - name: Write the Cilium Helm values set by the role
+          ansible.builtin.copy:
+            content: "{{ _cilium_role_helm_values | to_nice_yaml }}"
+            dest: "{{ cilium_values_dir.path }}/role-values.yml"
             owner: root
             group: root
-            mode: "0755"
+            mode: "0600"
 
+        - name: Copy the user Cilium Helm values file
+          ansible.builtin.copy:
+            src: "{{ cilium_helm_values_file }}"
+            dest: "{{ cilium_values_dir.path }}/user-values.yml"
+            owner: root
+            group: root
+            mode: "0600"
+          when: cilium_helm_values_file | default('', true) | length > 0
+
+        # Helm applies values files left to right, so the user file overrides
+        # the role values. cilium_values.yml already removed the keys the user
+        # file sets to null, and checked that it keeps the keys later tasks
+        # rely on.
         - name: Install Cilium
           ansible.builtin.command: >-
             {% if cilium_installed.rc != 0 %}
@@ -178,7 +188,10 @@
             cilium upgrade
             {% endif %}
             --version "{{ cilium_tag }}"
-            --values "{{ cilium_values_file.path }}"
+            --values "{{ cilium_values_dir.path }}/role-values.yml"
+            {% if cilium_helm_values_file | default('', true) | length > 0 %}
+            --values "{{ cilium_values_dir.path }}/user-values.yml"
+            {% endif %}
           environment:
             KUBECONFIG: "{{ ansible_facts['user_dir'] }}/.kube/config"
           register: cilium_install_result
@@ -190,13 +203,12 @@
           until: cilium_install_result.rc == 0
           retries: "{{ download_retries }}"
           delay: "{{ download_delay }}"
-          when: cilium_installed.rc != 0 or cilium_needs_update
       always:
-        - name: Remove temporary file
+        - name: Remove temporary Cilium Helm values directory
           ansible.builtin.file:
-            path: "{{ cilium_values_file.path }}"
+            path: "{{ cilium_values_dir.path }}"
             state: absent
-          when: cilium_values_file.path is defined
+          when: cilium_values_dir.path is defined
 
     - name: Wait for Cilium resources
       ansible.builtin.command: >-

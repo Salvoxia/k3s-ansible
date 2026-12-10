@@ -16,7 +16,8 @@ We have these scenarios:
 - **calico**:
   The same as single node, but uses calico cni instead of flannel.
 - **cilium**:
-  The same as single node, but uses cilium cni instead of flannel.
+  The same as single node, but uses cilium cni instead of flannel. Also passes
+  extra Helm values through `cilium_helm_values_file`.
 - **kube-vip**
   The same as single node, but uses kube-vip as service loadbalancer instead of MetalLB
 

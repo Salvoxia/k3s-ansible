@@ -1,0 +1,9 @@
+---
+# Extra Helm values for the cilium scenario (cilium_helm_values_file).
+# Repeats a checked key with the value the role renders, overrides a key the
+# role sets with the same value, and adds a key the role does not set.
+hubble:
+  enabled: true
+routingMode: native
+operator:
+  rollOutPods: true

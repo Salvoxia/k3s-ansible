@@ -1,0 +1,87 @@
+---
+# Renders the Helm values the role passes to Cilium and loads the optional user
+# values file from the Ansible controller. Fails when the file sets a key from
+# cilium_helm_variable_keys to a different value than the role, and removes
+# every key the file sets to null from the role values. Runs from the site.yml
+# pre-tasks and again before the Cilium install.
+
+- name: Render the Cilium Helm values set by the role
+  ansible.builtin.set_fact:
+    _cilium_role_helm_values: "{{ lookup('ansible.builtin.template', 'values.cilium.yml.j2') | from_yaml }}"
+
+- name: Load the user Cilium Helm values file
+  when: cilium_helm_values_file | default('', true) | length > 0
+  block:
+    - name: Check that the Cilium Helm values file exists on the Ansible controller
+      ansible.builtin.assert:
+        that:
+          - cilium_helm_values_file is abs
+          - cilium_helm_values_file is file
+        fail_msg: >-
+          cilium_helm_values_file must be an absolute path to a file on the
+          Ansible controller, for example
+          "{{ '{{' }} inventory_dir {{ '}}' }}/cilium-values.yml".
+          Got: {{ cilium_helm_values_file }}
+        quiet: true
+
+    - name: Read the Cilium Helm values file
+      ansible.builtin.set_fact:
+        _cilium_user_helm_values: >-
+          {{ lookup('ansible.builtin.file', cilium_helm_values_file) | from_yaml | default({}, true) }}
+
+    - name: Check that the Cilium Helm values file contains a mapping
+      ansible.builtin.assert:
+        that: _cilium_user_helm_values is mapping
+        fail_msg: >-
+          {{ cilium_helm_values_file }} must contain a YAML mapping of Helm
+          values, like a Helm values file.
+        quiet: true
+
+    # Walks each dotted key from cilium_helm_variable_keys through both value
+    # trees. A key the role does not render in this configuration is left to
+    # the values file. A non-mapping value on the path, such as `hubble: false`
+    # or `hubble: ~`, counts as setting the key. Values are compared exactly,
+    # type included, as Helm and Cilium read them: the strings "true" and
+    # "True" differ from the boolean true, and null conflicts.
+    - name: Find Cilium Helm values that conflict with role variables
+      ansible.builtin.set_fact:
+        _cilium_helm_values_conflicts: >-
+          {%- set result = namespace(conflicts=[]) -%}
+          {%- for key, variable in cilium_helm_variable_keys.items() -%}
+            {%- set role = namespace(node=_cilium_role_helm_values, found=true) -%}
+            {%- set user = namespace(node=_cilium_user_helm_values, found=true) -%}
+            {%- for part in key.split('.') -%}
+              {%- if role.found and role.node is mapping and part in role.node -%}
+                {%- set role.node = role.node[part] -%}
+              {%- else -%}
+                {%- set role.found = false -%}
+              {%- endif -%}
+              {%- if user.found and user.node is mapping -%}
+                {%- if part in user.node -%}
+                  {%- set user.node = user.node[part] -%}
+                {%- else -%}
+                  {%- set user.found = false -%}
+                {%- endif -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {%- if role.found and user.found
+                  and user.node != role.node -%}
+              {%- set result.conflicts = result.conflicts + [
+                    key ~ ' is set by ' ~ variable ~ '; change the variable instead'
+                    ~ ' (role: ' ~ (role.node | to_json) ~ ', values file: ' ~ (user.node | to_json) ~ ').'
+                  ] -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ result.conflicts }}
+
+    - name: Fail on Cilium Helm values that conflict with role variables
+      ansible.builtin.fail:
+        msg: "{{ ['Conflicting keys in ' ~ cilium_helm_values_file ~ ':'] + _cilium_helm_values_conflicts }}"
+      when: _cilium_helm_values_conflicts | length > 0
+
+    # The values file itself is passed to Helm unchanged, and Helm treats a
+    # null as removing the key from the chart defaults as well.
+    - name: Remove the Cilium Helm values that the values file sets to null
+      ansible.builtin.set_fact:
+        _cilium_role_helm_values: >-
+          {{ _cilium_role_helm_values | cilium_prune_helm_values(_cilium_user_helm_values) }}

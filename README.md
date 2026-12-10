@@ -246,6 +246,7 @@ See the commands [here](https://technotim.com/posts/k3s-etcd-ansible/#testing-yo
 | `k3s_server_post` | `cilium_bgp_neighbors_groups` | list | `['k3s_all']` | Not required | Inventory group in which to search for additional `cilium_bgp_neighbors` parameters to merge. |
 | `k3s_server_post` | `cilium_bgp_lb_cidr` | string | `192.168.31.0/24` | Not required | BGP load balancer IP range |
 | `k3s_server_post` | `cilium_exportPodCIDR` | bool | `true` | Not required | Export pod CIDR |
+| `k3s_server_post` | `cilium_helm_values_file` | string | `""` | Not required | Absolute path on the Ansible controller to an extra Helm values file for Cilium. See [Extra Cilium Helm values](#extra-cilium-helm-values). |
 | `k3s_server_post` | `cilium_hubble` | bool | `true` | Not required | Enable Cilium Hubble |
 | `k3s_server_post` | `cilium_mode` | string | `native` | Not required | Inner-node communication mode (choices are `native` and `tunnel`; `routed` is a deprecated alias for `tunnel`) |
 | `k3s_server_post` | `cilium_tag` | string | `v1.20.0` | Not required | Cilium version tag |
@@ -268,6 +269,46 @@ See the commands [here](https://technotim.com/posts/k3s-etcd-ansible/#testing-yo
 | `proxmox_lxc`, `reset_proxmox_lxc` | `proxmox_lxc_ct_ids` | list | ❌ | Required | Proxmox container ID list |
 | `raspberrypi` | `state` | string | `present` | Not required | Indicates whether the k3s prerequisites for Raspberry Pi should be set up (possible values are `present` and `absent`) |
 
+
+### Extra Cilium Helm values
+
+The role passes its Cilium settings to Helm in a values file. To set further
+Helm values, point `cilium_helm_values_file` at a YAML file on the Ansible
+controller:
+
+```yaml
+cilium_helm_values_file: "{{ inventory_dir }}/cilium-values.yml"
+```
+
+Your file may override any key the role sets, such as `routingMode`,
+`operator.replicas` or `k8sServiceHost`, and may add any key the role does not
+set. To remove a key the role sets, give it no value (`key:` or `key: ~`). Helm
+then also drops the chart default for that key.
+
+A few keys are checked, because later tasks of the role rely on them:
+
+- `hubble.enabled`, `hubble.relay.enabled` and `hubble.ui.enabled`, driven by
+  `cilium_hubble`. The role waits for the Hubble Relay and UI deployments.
+- `bgpControlPlane.enabled`, driven by `cilium_bgp`. The role applies the
+  Cilium BGP resources and skips MetalLB.
+
+Your file may repeat these keys with the value the role renders. Any other
+value, including null, fails the play before a node is changed, for example:
+`hubble.enabled is set by cilium_hubble; change the variable instead`. The full
+list is `cilium_helm_variable_keys` in
+[`roles/k3s_server_post/vars/main.yml`](roles/k3s_server_post/vars/main.yml).
+
+When you override a key the role derives from a variable, such as
+`ipam.operator.clusterPoolIPv4PodCIDRList` from `cluster_cidr`, keep the matching k3s
+settings consistent yourself.
+
+Values are compared exactly, including their type, because Cilium is
+case-sensitive and Helm treats any non-empty string, even `"false"`, as true.
+Write `enabled: true`, not `enabled: "true"`.
+
+The role installs or upgrades Cilium only when Cilium is missing or
+`cilium_tag` changes, so changes to the values file reach an existing cluster
+with the next Cilium upgrade.
 
 ### Troubleshooting
 

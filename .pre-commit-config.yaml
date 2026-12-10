@@ -96,15 +96,33 @@ repos:
           - Jinja2>=3.1
         pass_filenames: false
         files: ^roles/k3s_server_post/templates/cilium\.crs\.j2$|^\.github/scripts/test-cilium-bgp-manifest\.py$
-      - id: cilium-envoy-toggle-test
-        name: Cilium Envoy toggle test
-        entry: python3 .github/scripts/test-cilium-envoy-toggle.py
+      - id: cilium-helm-values-test
+        name: Cilium Helm values test
+        entry: python3 .github/scripts/test-cilium-helm-values.py
         language: python
         additional_dependencies:
           - Jinja2>=3.1
           - PyYAML
         pass_filenames: false
-        files: ^roles/k3s_server_post/tasks/cilium\.yml$|^\.github/scripts/test-cilium-envoy-toggle\.py$
+        files: |
+          (?x)^(
+            roles/k3s_server_post/templates/values\.cilium\.yml\.j2|
+            roles/k3s_server_post/vars/main\.yml|
+            \.github/scripts/test-cilium-helm-values\.py
+          )$
+      - id: cilium-helm-values-check-test
+        name: Cilium Helm values check test
+        entry: .github/scripts/test-cilium-helm-values-check.sh
+        language: system
+        pass_filenames: false
+        files: |
+          (?x)^(
+            roles/k3s_server_post/tasks/cilium_values\.yml|
+            roles/k3s_server_post/filter_plugins/cilium_helm_values\.py|
+            roles/k3s_server_post/templates/values\.cilium\.yml\.j2|
+            roles/k3s_server_post/(vars|defaults)/main\.yml|
+            \.github/scripts/test-cilium-helm-values-check\.sh
+          )$
       - id: kube-vip-manifest-test
         name: kube-vip manifest test
         entry: python3 .github/scripts/test-kube-vip-manifest.py

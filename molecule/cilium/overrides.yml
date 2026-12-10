@@ -10,6 +10,10 @@
         cilium_iface: "{{ 'eth1' if 'eth1' in ansible_facts.interfaces else 'enp0s8' }}"
         kube_vip_iface: "{{ 'eth1' if 'eth1' in ansible_facts.interfaces else 'enp0s8' }}"
 
+        # Exercise cilium_helm_values_file with a file from this scenario.
+        cilium_helm_values_file: >-
+          {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/cilium-values.yml
+
         # The test VMs might be a bit slow, so we give them more time to join the cluster:
         retry_count: 45
 

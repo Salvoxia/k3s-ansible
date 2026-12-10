@@ -33,6 +33,12 @@ cilium_envoy: true # enable the Envoy proxy for Cilium L7 policies
 # disable cilium_envoy to skip the Envoy proxy entirely (e.g. no L7 policies)
 # cilium_envoy: false
 
+# extra helm values for cilium, read from the ansible controller. they override
+# the role's values; a key without a value removes it. the hubble and bgp
+# switches must match cilium_hubble and cilium_bgp; see "Extra Cilium Helm
+# values" in the readme.
+# cilium_helm_values_file: "{{ inventory_dir }}/cilium-values.yml"
+
 # if using calico or cilium, you may specify the cluster pod cidr pool
 cluster_cidr: 10.52.0.0/16
 
